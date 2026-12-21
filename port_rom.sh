@@ -186,7 +186,7 @@ if [ -f firmware_extracted/payload.bin ]; then
   # --- Consolidate and Select Required Images ---
   log_step 5 "Consolidating and Selecting Required Images"
   REQUIRED_IMAGES=("system.img")
-  OPTIONAL_IMAGES=("vendor.img" "boot.img")
+  OPTIONAL_IMAGES=("vendor.img" "boot.img" "reserve.img" "india.img")
   ALL_IMAGES_FOUND=true
   TARGET_IMG_DIR="firmware_images" # Use a consistent directory for all image files
   mkdir -p "$TARGET_IMG_DIR"
@@ -373,10 +373,10 @@ else
     APP_BASE_PATHS=(
         "${SYSTEM_MOUNT_POINT}/system/app"
         "${SYSTEM_MOUNT_POINT}/system/priv-app"
-        "${SYSTEM_MOUNT_POINT}/product/app"
-        "${SYSTEM_MOUNT_POINT}/product/priv-app"
-        "${SYSTEM_MOUNT_POINT}/system_ext/app"
-        "${SYSTEM_MOUNT_POINT}/system_ext/priv-app"
+        "${SYSTEM_MOUNT_POINT}/system/product/app"
+        "${SYSTEM_MOUNT_POINT}/system/product/priv-app"
+        "${SYSTEM_MOUNT_POINT}/system/system_ext/app"
+        "${SYSTEM_MOUNT_POINT}/system/system_ext/priv-app"
         "${SYSTEM_MOUNT_POINT}/vendor/app" # Keeping as common location
         "${SYSTEM_MOUNT_POINT}/vendor/priv-app" # Keeping as common location
         "${SYSTEM_MOUNT_POINT}/odm/app" # Keeping as common location
@@ -441,6 +441,8 @@ if [ -f "$VENDOR_IMG_PATH" ]; then
     VENDOR_LOOP_DEV=$(mount_image "$VENDOR_IMG_PATH" "$VENDOR_MOUNT_POINT" "ro")
     if [ $? -eq 0 ]; then
         ODM_BUILD_PROP_SOURCE="${VENDOR_MOUNT_POINT}/odm/etc/buildinfo/build.prop"
+        # OnePlus 6 OOS11: odm has buildinfo/oem_build.prop instead of buildinfo/build.prop
+        [ -f "$ODM_BUILD_PROP_SOURCE" ] || ODM_BUILD_PROP_SOURCE="${VENDOR_MOUNT_POINT}/odm/etc/buildinfo/oem_build.prop"
         if [ -f "$ODM_BUILD_PROP_SOURCE" ]; then
             SOURCE_BUILD_PROP="$ODM_BUILD_PROP_SOURCE"
             echo "Found source build.prop in vendor.img at "$ODM_BUILD_PROP_SOURCE"."
@@ -560,7 +562,7 @@ echo ""
 
 # Modify OPSystemUI.apk (now in system_ext part of the merged system.img)
 log_step 12.6 "Modifying OPSystemUI.apk in merged image"
-APK_PATH="${SYSTEM_MOUNT_POINT}/system_ext/priv-app/OPSystemUI/OPSystemUI.apk"
+APK_PATH="${SYSTEM_MOUNT_POINT}/system/system_ext/priv-app/OPSystemUI/OPSystemUI.apk"
 DECOMPILED_DIR="${ROM_ROOT}/OPSystemUI_dex_patch_temp"
 
 if [ ! -f "$APK_PATH" ]; then
@@ -662,7 +664,7 @@ echo "OPSystemUI.apk modification complete."
 
 # Modify Settings.apk (now in system_ext part of the merged system.img)
 log_step 12.7 "Modifying Settings.apk in merged image"
-SETTINGS_APK_DIR="${SYSTEM_MOUNT_POINT}/system_ext/priv-app/Settings"
+SETTINGS_APK_DIR="${SYSTEM_MOUNT_POINT}/system/system_ext/priv-app/Settings"
 SETTINGS_APK_PATH="$SETTINGS_APK_DIR/Settings.apk"
 DECOMPILED_SETTINGS_DIR="${ROM_ROOT}/Settings_dex_patch_temp"
 
@@ -1029,8 +1031,8 @@ for f in ["build.prop", "framework/services.jar",
           "usr/keylayout/uinput-fpc.kl", "usr/keylayout/uinput-goodix.kl"]:
     fallback(os.path.join(sysd, f), S)
 fallback(os.path.join(sysd, "priv-app/OPFaceUnlock"), S, recursive=True)
-for f in ["system_ext/priv-app/OPSystemUI/OPSystemUI.apk",
-          "system_ext/priv-app/Settings/Settings.apk"]:
+for f in ["system/system_ext/priv-app/OPSystemUI/OPSystemUI.apk",
+          "system/system_ext/priv-app/Settings/Settings.apk"]:
     fallback(os.path.join(root, f), S)
 PYEOF
 echo ""
