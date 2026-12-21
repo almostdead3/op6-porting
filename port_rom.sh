@@ -23,11 +23,7 @@ echo "Starting Android ROM Porting script..."
 # --- Setup Paths ---
 ROM_ROOT="$(pwd)" # Current working directory will be the repository root
 PAYLOAD_DUMPER_DIR="payload_dumper"
-MY_INIT_FILES_DIR="${ROM_ROOT}/my_init_files"
-FOR_OPWALLPAPER_RESOURCES_DIR="${ROM_ROOT}/for_OPWallpaperResources"
 PLUGIN_FILES_DIR="${ROM_ROOT}/plugin_files"
-MY_G2_FOR_SYSTEMUI_DIR="${ROM_ROOT}/my_G2/for_SystemUI"
-MY_G2_FOR_SETTINGS_DIR="${ROM_ROOT}/my_G2/for_Settings"
 
 # --- List of Unwanted Apps ---
 # Add the folder names of the applications you wish to remove.
@@ -45,9 +41,6 @@ UNWANTED_APPS=(
     "GoogleTTS"
     "Videos"
     "YouTube"
-    "HotwordEnrollmentOKGoogleWCD9340"
-    "HotwordEnrollmentXGoogleWCD9340"
-    "Velvet"
     "By_3rd_PlayAutoInstallConfigOverSeas"
     "OPBackup"
     "OPForum"
@@ -192,8 +185,8 @@ if [ -f firmware_extracted/payload.bin ]; then
   
   # --- Consolidate and Select Required Images ---
   log_step 5 "Consolidating and Selecting Required Images"
-  REQUIRED_IMAGES=("system.img" "product.img" "system_ext.img" "odm.img" "vendor.img" "boot.img")
-  OPTIONAL_IMAGES=("opproduct.img")
+  REQUIRED_IMAGES=("system.img")
+  OPTIONAL_IMAGES=("vendor.img" "boot.img")
   ALL_IMAGES_FOUND=true
   TARGET_IMG_DIR="firmware_images" # Use a consistent directory for all image files
   mkdir -p "$TARGET_IMG_DIR"
@@ -270,7 +263,7 @@ echo ""$SYSTEM_NEW_IMG_NAME" created."
 echo ""
 
 # --- Mount system_new.img and original images, then copy contents to system_new.img ---
-log_step 8 "Mounting images and copying contents to system_new.img" # Renamed from 11/12/13
+log_step 8 "Mounting and copying system.img contents to system_new.img (no merge needed)" # Renamed from 11/12/13
 
 SYSTEM_NEW_IMG_PATH="$SYSTEM_NEW_IMG_NAME"
 SYSTEM_NEW_MOUNT_POINT="system_new_final_mount_point" # This will become the main mount point for modifications later
@@ -298,45 +291,7 @@ else
     echo "Warning: "$ORIGINAL_SYSTEM_IMG_PATH" not found. Skipping copy from it."
 fi
 
-# Copy from original system_ext.img
-ORIGINAL_SYSTEM_EXT_IMG_PATH="firmware_images/system_ext.img"
-ORIGINAL_SYSTEM_EXT_MOUNT_POINT="original_system_ext_mount_point"
-if [ -f "$ORIGINAL_SYSTEM_EXT_IMG_PATH" ]; then
-    echo "Mounting "$ORIGINAL_SYSTEM_EXT_IMG_PATH" for copying (Read-Only as requested)..."
-    ORIGINAL_SYSTEM_EXT_LOOP_DEV=$(mount_image "$ORIGINAL_SYSTEM_EXT_IMG_PATH" "$ORIGINAL_SYSTEM_EXT_MOUNT_POINT" "ro") # "ro" for read-only
-    if [ $? -ne 0 ]; then echo "Failed to mount "$ORIGINAL_SYSTEM_EXT_IMG_PATH". Skipping copy from it."; else
-        echo "Copying contents from "$ORIGINAL_SYSTEM_EXT_MOUNT_POINT" to "$SYSTEM_NEW_MOUNT_POINT"/system_ext/..."
-        sudo mkdir -p "${SYSTEM_NEW_MOUNT_POINT}/system_ext" # Ensure destination exists
-        sudo cp -a "$ORIGINAL_SYSTEM_EXT_MOUNT_POINT/." "${SYSTEM_NEW_MOUNT_POINT}/system_ext/"
-        if [ $? -ne 0 ]; then echo "Error: Failed to copy contents from "$ORIGINAL_SYSTEM_EXT_IMG_PATH"."; exit 1; fi
-        echo "Contents copied successfully from "$ORIGINAL_SYSTEM_EXT_IMG_PATH"."
-        unmount_image "$ORIGINAL_SYSTEM_EXT_MOUNT_POINT" "$ORIGINAL_SYSTEM_EXT_LOOP_DEV"
-        echo ""$ORIGINAL_SYSTEM_EXT_IMG_PATH" unmounted."
-    fi
-else
-    echo "Warning: "$ORIGINAL_SYSTEM_EXT_IMG_PATH" not found. Skipping copy from it."
-fi
-
-# Copy from original product.img
-ORIGINAL_PRODUCT_IMG_PATH="firmware_images/product.img"
-ORIGINAL_PRODUCT_MOUNT_POINT="original_product_mount_point"
-if [ -f "$ORIGINAL_PRODUCT_IMG_PATH" ]; then
-    echo "Mounting "$ORIGINAL_PRODUCT_IMG_PATH" for copying (Read-Only as requested)..."
-    ORIGINAL_PRODUCT_LOOP_DEV=$(mount_image "$ORIGINAL_PRODUCT_IMG_PATH" "$ORIGINAL_PRODUCT_MOUNT_POINT" "ro") # "ro" for read-only
-    if [ $? -ne 0 ]; then echo "Failed to mount "$ORIGINAL_PRODUCT_IMG_PATH". Skipping copy from it."; else
-        echo "Copying contents from "$ORIGINAL_PRODUCT_MOUNT_POINT" to "$SYSTEM_NEW_MOUNT_POINT"/product/..."
-        sudo mkdir -p "${SYSTEM_NEW_MOUNT_POINT}/product" # Ensure destination exists
-        sudo cp -a "$ORIGINAL_PRODUCT_MOUNT_POINT/." "${SYSTEM_NEW_MOUNT_POINT}/product/"
-        if [ $? -ne 0 ]; then echo "Error: Failed to copy contents from "$ORIGINAL_PRODUCT_IMG_PATH"."; exit 1; fi
-        echo "Contents copied successfully from "$ORIGINAL_PRODUCT_IMG_PATH"."
-        unmount_image "$ORIGINAL_PRODUCT_MOUNT_POINT" "$ORIGINAL_PRODUCT_LOOP_DEV"
-        echo ""$ORIGINAL_PRODUCT_IMG_PATH" unmounted."
-    fi
-else
-    echo "Warning: "$ORIGINAL_PRODUCT_IMG_PATH" not found. Skipping copy from it."
-fi
-
-echo "All specified images copied to "$SYSTEM_NEW_MOUNT_POINT"."
+echo "system.img (already contains system_ext and product) copied to "$SYSTEM_NEW_MOUNT_POINT"."
 
 # --- Unmount the final system_new.img now that copying is done ---
 log_step 9 "Syncing and Unmounting the newly created system_new.img" # Renamed from 16
@@ -347,11 +302,9 @@ echo ""
 # --- Clean up original images and rename the new one ---
 log_step 10 "Cleaning up original images and renaming system_new.img to system.img" # New step
 
-echo "Deleting original system.img, system_ext.img, product.img from firmware_images/..."
+echo "Deleting original system.img from firmware_images/..."
 sudo rm -f firmware_images/system.img
-sudo rm -f firmware_images/system_ext.img
-sudo rm -f firmware_images/product.img
-echo "Original images deleted."
+echo "Original image deleted."
 
 echo "Renaming "$SYSTEM_NEW_IMG_NAME" to system.img..."
 sudo mv "$SYSTEM_NEW_IMG_NAME" "firmware_images/system.img" # Move to firmware_images dir for consistency
@@ -478,66 +431,35 @@ if [ ! -f "$SYSTEM_BUILD_PROP" ]; then
   exit 1
 fi
 
-# Try mounting odm.img first
-ORIGINAL_ODM_IMG_PATH="firmware_images/odm.img"
-ORIGINAL_ODM_MOUNT_POINT="original_odm_mount_point"
-ODT_BUILD_PROP_SOURCE=""
+# OnePlus 6: there is no odm.img / opproduct.img. odm lives inside vendor.img (/vendor/odm),
+# so read the build.prop lines from vendor.img -> odm/etc/buildinfo/build.prop
+VENDOR_IMG_PATH="firmware_images/vendor.img"
+VENDOR_MOUNT_POINT="original_vendor_mount_point"
 
-if [ -f "$ORIGINAL_ODM_IMG_PATH" ]; then
-    echo "Mounting "$ORIGINAL_ODM_IMG_PATH" to "$ORIGINAL_ODM_MOUNT_POINT" (Read-Only)..."
-    ORIGINAL_ODM_LOOP_DEV=$(mount_image "$ORIGINAL_ODM_IMG_PATH" "$ORIGINAL_ODM_MOUNT_POINT" "ro")
+if [ -f "$VENDOR_IMG_PATH" ]; then
+    echo "Mounting "$VENDOR_IMG_PATH" to "$VENDOR_MOUNT_POINT" (Read-Only)..."
+    VENDOR_LOOP_DEV=$(mount_image "$VENDOR_IMG_PATH" "$VENDOR_MOUNT_POINT" "ro")
     if [ $? -eq 0 ]; then
-        ODT_BUILD_PROP_SOURCE="${ORIGINAL_ODM_MOUNT_POINT}/etc/buildinfo/build.prop"
-        if [ -f "$ODT_BUILD_PROP_SOURCE" ]; then
-            SOURCE_BUILD_PROP="$ODT_BUILD_PROP_SOURCE"
-            echo "Found source build.prop in odm.img at "$ODT_BUILD_PROP_SOURCE"."
+        ODM_BUILD_PROP_SOURCE="${VENDOR_MOUNT_POINT}/odm/etc/buildinfo/build.prop"
+        if [ -f "$ODM_BUILD_PROP_SOURCE" ]; then
+            SOURCE_BUILD_PROP="$ODM_BUILD_PROP_SOURCE"
+            echo "Found source build.prop in vendor.img at "$ODM_BUILD_PROP_SOURCE"."
             # Extract lines immediately while mounted
-            echo "Extracting lines from "$SOURCE_BUILD_PROP"..."
             awk '/# autogenerated by oem_log_prop.sh/{flag=1} flag' "$SOURCE_BUILD_PROP" > tmp_lines.txt
             if [ ! -s tmp_lines.txt ]; then
-              echo "Warning: No lines found to copy from "$SOURCE_BUILD_PROP" starting from '# autogenerated by oem_log_prop.sh'. Clearing SOURCE_BUILD_PROP."
-              SOURCE_BUILD_PROP="" # Clear if no relevant lines found, so opproduct.img is checked
+              echo "Warning: No lines found to copy from "$SOURCE_BUILD_PROP" starting from '# autogenerated by oem_log_prop.sh'."
+              SOURCE_BUILD_PROP=""
             fi
         else
-            echo "Warning: build.prop not found in mounted odm.img at "$ODT_BUILD_PROP_SOURCE"."
+            echo "Warning: build.prop not found at "$ODM_BUILD_PROP_SOURCE" inside vendor.img."
         fi
-        unmount_image "$ORIGINAL_ODM_MOUNT_POINT" "$ORIGINAL_ODM_LOOP_DEV"
-        echo ""$ORIGINAL_ODM_IMG_PATH" unmounted."
+        unmount_image "$VENDOR_MOUNT_POINT" "$VENDOR_LOOP_DEV"
+        echo ""$VENDOR_IMG_PATH" unmounted."
     else
-        echo "Failed to mount "$ORIGINAL_ODM_IMG_PATH". Skipping build.prop check in odm.img."
+        echo "Failed to mount "$VENDOR_IMG_PATH". Skipping source build.prop."
     fi
-fi
-
-# If not found in odm.img, try opproduct.img
-if [ -z "$SOURCE_BUILD_PROP" ]; then
-    ORIGINAL_OPPRODUCT_IMG_PATH="firmware_images/opproduct.img"
-    ORIGINAL_OPPRODUCT_MOUNT_POINT="original_opproduct_mount_point"
-    if [ -f "$ORIGINAL_OPPRODUCT_IMG_PATH" ]; then
-        echo "Warning: No build.prop found in odm.img. Mounting "$ORIGINAL_OPPRODUCT_IMG_PATH" to "$ORIGINAL_OPPRODUCT_MOUNT_POINT" (Read-Only)..."
-        ORIGINAL_OPPRODUCT_LOOP_DEV=$(mount_image "$ORIGINAL_OPPRODUCT_IMG_PATH" "$ORIGINAL_OPPRODUCT_MOUNT_POINT" "ro")
-        if [ $? -eq 0 ]; then
-            SOURCE_BUILD_PROP="${ORIGINAL_OPPRODUCT_MOUNT_POINT}/build.prop"
-            if [ -f "$SOURCE_BUILD_PROP" ]; then
-                echo "Found source build.prop in opproduct.img at "$SOURCE_BUILD_PROP"."
-                # Extract lines immediately while mounted
-                echo "Extracting lines from "$SOURCE_BUILD_PROP"..."
-                awk '/# autogenerated by oem_log_prop.sh/{flag=1} flag' "$SOURCE_BUILD_PROP" > tmp_lines.txt
-                if [ ! -s tmp_lines.txt ]; then
-                  echo "Warning: No lines found to copy from "$SOURCE_BUILD_PROP" starting from '# autogenerated by oem_log_prop.sh'. Clearing SOURCE_BUILD_PROP."
-                  SOURCE_BUILD_PROP="" # Clear if no relevant lines found
-                fi
-            else
-                echo "Warning: build.prop not found in mounted opproduct.img at "$SOURCE_BUILD_PROP"."
-                SOURCE_BUILD_PROP="" # Ensure it's clear if file not found
-            fi
-            unmount_image "$ORIGINAL_OPPRODUCT_MOUNT_POINT" "$ORIGINAL_OPPRODUCT_LOOP_DEV"
-            echo ""$ORIGINAL_OPPRODUCT_IMG_PATH" unmounted."
-        else
-            echo "Failed to mount "$ORIGINAL_OPPRODUCT_IMG_PATH". Skipping build.prop check in opproduct.img."
-        fi
-    else
-        echo "Warning: Neither odm.img nor opproduct.img found or contained build.prop. Skipping source build.prop modification."
-    fi
+else
+    echo "Warning: "$VENDOR_IMG_PATH" not found. Skipping source build.prop modification."
 fi
 
 # This block now operates on tmp_lines.txt which has been created earlier if a source build.prop was found.
@@ -559,15 +481,9 @@ fi
 
 # This check is technically redundant if SOURCE_BUILD_PROP is checked above, but harmless.
 if [ -z "$SOURCE_BUILD_PROP" ]; then
-  echo "No source build.prop found from odm.img or opproduct.img. Skipping build.prop append from source."
+  echo "No source build.prop found from vendor.img (odm). Skipping build.prop append from source."
 fi
 
-echo "Adding 'ro.boot.cust=6' to "$SYSTEM_BUILD_PROP"..."
-PROPERTY_LINE="ro.boot.cust=6"
-
-echo "$PROPERTY_LINE" | sudo tee -a "$SYSTEM_BUILD_PROP" > /dev/null
-
-echo "ro.boot.cust=6 successfully added."
 echo "Verifying last 3 lines of "$SYSTEM_BUILD_PROP" to confirm format:"
 sudo tail -n 3 "$SYSTEM_BUILD_PROP"
 
@@ -582,29 +498,6 @@ echo "Creating empty uinput-fpc.kl and uinput-goodix.kl..."
 sudo touch "$KEYLAYOUT_DIR/uinput-fpc.kl"
 sudo touch "$KEYLAYOUT_DIR/uinput-goodix.kl"
 echo "Keylayout files created."
-
-# Replace init Binary (from repo) (within mounted system.img)
-log_step 12.3 "Replacing init Binary within mounted system.img" # Renamed from 7.3
-SOURCE_INIT_PATH="${MY_INIT_FILES_DIR}/init"
-INIT_TARGET_PATH="${SYSTEM_MOUNT_POINT}/system/bin/init"
-
-if [ ! -f "$SOURCE_INIT_PATH" ]; then
-  echo "Warning: Custom init binary not found at "$SOURCE_INIT_PATH"."
-  echo "Skipping init replacement. If you intended to replace init, please place your 'init' file in the 'my_init_files' directory in your repository root."
-else
-  echo "Custom init binary found at "$SOURCE_INIT_PATH"."
-  if [ -f "$INIT_TARGET_PATH" ]; then
-    echo "Deleting old init: "$INIT_TARGET_PATH""
-    sudo rm "$INIT_TARGET_PATH"
-  else
-    echo "Old init not found at "$INIT_TARGET_PATH", will place new one."
-  fi
-  echo "Copying new init from "$SOURCE_INIT_PATH" to "$INIT_TARGET_PATH" and setting permissions."
-  sudo cp "$SOURCE_INIT_PATH" "$INIT_TARGET_PATH"
-  sudo chown 1000:1000 "$INIT_TARGET_PATH"
-  sudo chmod 0755 "$INIT_TARGET_PATH"
-  echo "Init binary replaced and permissions set."
-fi
 
 # Downloading baksmali/smali
 log_step 12.3.1 "Downloading baksmali and smali"
@@ -665,40 +558,6 @@ echo "services.jar updated successfully."
 sudo rm -rf "$CLASSES2_TEMP_DIR"
 echo ""
 
-# Replace OPWallpaperResources.apk (now in system_ext part of the merged system.img)
-log_step 12.5 "Replacing OPWallpaperResources.apk in merged image" # Adjusted from 8
-TARGET_APK_DIR="${SYSTEM_MOUNT_POINT}/system_ext/app/OPWallpaperResources"
-TARGET_APK_PATH="$TARGET_APK_DIR/OPWallpaperResources.apk"
-SOURCE_APK_PATH="${FOR_OPWALLPAPER_RESOURCES_DIR}/OPWallpaperResources.apk"
-
-echo "Attempting to replace OPWallpaperResources.apk..."
-
-if [ ! -d "$TARGET_APK_DIR" ]; then
-  echo "Warning: Target directory not found in merged image: "$TARGET_APK_DIR". Skipping OPWallpaperResources.apk replacement."
-else
-  if [ -f "$TARGET_APK_PATH" ]; then
-    echo "Deleting original OPWallpaperResources.apk: "$TARGET_APK_PATH""
-    sudo rm "$TARGET_APK_PATH"
-    if [ $? -ne 0 ]; then echo "Failed to delete original OPWallpaperResources.apk."; fi
-  else
-    echo "Original OPWallpaperResources.apk not found at "$TARGET_APK_PATH" (might be already deleted or path is wrong, proceeding)."
-  fi
-
-  if [ ! -f "$SOURCE_APK_PATH" ]; then
-    echo "Error: Custom OPWallpaperResources.apk not found at source: "$SOURCE_APK_PATH". Cannot replace."
-  else
-    echo "Copying custom OPWallpaperResources.apk from "$SOURCE_APK_PATH" to "$TARGET_APK_DIR""
-    sudo cp "$SOURCE_APK_PATH" "$TARGET_APK_DIR/"
-    if [ $? -ne 0 ]; then echo "Failed to copy custom OPWallpaperResources.apk."; fi
-    echo "OPWallpaperResources.apk replaced successfully."
-
-    sudo chown 0:0 "$TARGET_APK_PATH"
-    sudo chmod 0644 "$TARGET_APK_PATH"
-    echo "Permissions for "$TARGET_APK_PATH" set."
-  fi
-fi
-echo "OPWallpaperResources.apk modification complete."
-
 # Modify OPSystemUI.apk (now in system_ext part of the merged system.img)
 log_step 12.6 "Modifying OPSystemUI.apk in merged image"
 APK_PATH="${SYSTEM_MOUNT_POINT}/system_ext/priv-app/OPSystemUI/OPSystemUI.apk"
@@ -732,33 +591,6 @@ else
     sudo awk 'f && $0=="    const/4 p0, 0x0"{$0="    const/4 p0, 0x1"; f=0} /^\.method private isLandscape\(\)Z$/{f=1} f && /^\.end method$/{f=0} {print}' "$OP_OUTPUT_CHOOSER_DIALOG_FILE" > tmp && mv tmp "$OP_OUTPUT_CHOOSER_DIALOG_FILE"
   else
     echo "Warning: OpOutputChooserDialog.smali not found. Skipping modification."
-  fi
-
-  TARGET_SMALI_DIR="$DECOMPILED_DIR/classes2_smali_output/com/oneplus/custom/utils"
-  ORIGINAL_SMALI_FILE="$TARGET_SMALI_DIR/OpCustomizeSettingsG2.smali"
-  NEW_SMALI_FILE="${MY_G2_FOR_SYSTEMUI_DIR}/OpCustomizeSettingsG2.smali" 
-
-  if [ ! -d "$TARGET_SMALI_DIR" ]; then
-    echo "Error: Target Smali directory not found: "$TARGET_SMALI_DIR""
-    echo "Please verify the 'smali_classesX' folder (e.g., smali_classes2) or the path 'com/oneplus/custom/utils' within OPSystemUI.apk's decompiled structure."
-  else
-    if [ -f "$ORIGINAL_SMALI_FILE" ]; then
-      echo "Deleting original OpCustomizeSettingsG2.smali: "$ORIGINAL_SMALI_FILE""
-      sudo rm "$ORIGINAL_SMALI_FILE"
-      if [ $? -ne 0 ]; then echo "Failed to delete original OpCustomizeSettingsG2.smali."; fi
-    else
-      echo "Original OpCustomizeSettingsG2.smali not found at "$ORIGINAL_SMALI_FILE" (might be already deleted or path is wrong, proceeding)."
-    fi
-
-    if [ ! -f "$NEW_SMALI_FILE" ]; then
-      echo "Error: New OpCustomizeSettingsG2.smali not found at source: "$NEW_SMALI_FILE""
-      echo "Please ensure '"$NEW_SMALI_FILE"' is in your repository and accessible."
-    else
-      echo "Copying new OpCustomizeSettingsG2.smali from "$NEW_SMALI_FILE" to "$TARGET_SMALI_DIR""
-      sudo cp "$NEW_SMALI_FILE" "$TARGET_SMALI_DIR/"
-      if [ $? -ne 0 ]; then echo "Failed to copy new OpCustomizeSettingsG2.smali."; fi
-      echo "OpCustomizeSettingsG2.smali replaced successfully."
-    fi
   fi
 
   PLUGIN_DEST_DIR="$DECOMPILED_DIR/classes2_smali_output/com/oneplus/plugin"
@@ -862,36 +694,6 @@ else
   else
     echo "Warning: OPUtils.smali not found at "$OP_UTILS_FILE". Skipping modification."
   fi
-
-  echo "Applying Smali file replacement for OpCustomizeSettingsG2.smali..."
-
-  TARGET_SMALI_DIR_SETTINGS="$DECOMPILED_SETTINGS_DIR/classes2_smali_output/com/oneplus/custom/utils"
-  ORIGINAL_SMALI_FILE_SETTINGS="$TARGET_SMALI_DIR_SETTINGS/OpCustomizeSettingsG2.smali"
-  NEW_SMALI_FILE_SETTINGS="${MY_G2_FOR_SETTINGS_DIR}/OpCustomizeSettingsG2.smali"
-
-  if [ ! -d "$TARGET_SMALI_DIR_SETTINGS" ]; then
-    echo "Error: Target Smali directory not found for Settings.apk: "$TARGET_SMALI_DIR_SETTINGS""
-    echo "Please verify the 'smali_classesX' folder (e.g., smali_classes2) or the path 'com/oneplus/custom/utils' within Settings.apk's decompiled structure."
-  else
-    if [ -f "$ORIGINAL_SMALI_FILE_SETTINGS" ]; then
-      echo "Deleting original OpCustomizeSettingsG2.smali: "$ORIGINAL_SMALI_FILE_SETTINGS""
-      sudo rm "$ORIGINAL_SMALI_FILE_SETTINGS"
-      if [ $? -ne 0 ]; then echo "Failed to delete original OpCustomizeSettingsG2.smali."; fi
-    else
-      echo "Original OpCustomizeSettingsG2.smali not found at "$ORIGINAL_SMALI_FILE_SETTINGS" (might be already deleted or path is wrong, proceeding)."
-    fi
-
-    if [ ! -f "$NEW_SMALI_FILE_SETTINGS" ]; then
-      echo "Error: New OpCustomizeSettingsG2.smali not found at source: "$NEW_SMALI_FILE_SETTINGS""
-      echo "Please ensure 'my_G2/OpCustomizeSettingsG2.smali' is in your repository and accessible."
-    else
-      echo "Copying new OpCustomizeSettingsG2.smali from "$NEW_SMALI_FILE_SETTINGS" to "$TARGET_SMALI_DIR_SETTINGS""
-      sudo cp "$NEW_SMALI_FILE_SETTINGS" "$TARGET_SMALI_DIR_SETTINGS/"
-      if [ $? -ne 0 ]; then echo "Failed to copy new OpCustomizeSettingsG2.smali."; fi
-      echo "OpCustomizeSettingsG2.smali replaced successfully."
-    fi
-  fi
-  echo "Smali file replacement complete."
 
   # Make the Settings account/member card use the India code path (same fix as patch_india.py).
   # OPMemberController asks the OnePlus gateway for the card data: with isIndia() false it calls
@@ -1179,262 +981,6 @@ fi
 
 echo "OPFaceUnlock.apk and lib/arm64 files replaced and permissions set."
 
-# --- Step: Preparing for op1.img ---
-log_step 12.7.2 "Prepare for op1.img"
-# --- New Paths for op1.img operations (including raw conversion) ---
-OP1_IMG_URL="https://github.com/almostdead2/OnePlus-ops-extractor/releases/download/auto-op1img-20250626-131543/op1.img" # <--- IMPORTANT: Replace with the actual URL
-OP1_IMG_PATH="${ROM_ROOT}/op1.img"
-OP1_RAW_IMG_PATH="${ROM_ROOT}/op1.raw.img" # Path for the converted raw image
-OP1_MOUNT_POINT="${ROM_ROOT}/op1_mount_point"
-# Variable to store the loop device for op1.raw.img, initialized as empty
-OP1_LOOP_DEV=""
-SIM2IMG_TOOL_PATH="${ROM_ROOT}/simg2img"
-
-chmod +x "$SIM2IMG_TOOL_PATH"
-
-# Set LD_LIBRARY_PATH to include your repo's 'lib' directory
-export LD_LIBRARY_PATH="${ROM_ROOT}/lib:$LD_LIBRARY_PATH"
-echo "LD_LIBRARY_PATH set to: $LD_LIBRARY_PATH" # Optional: for debugging
-
-# --- Step: Download op1.img ---
-log_step 12.8 "Downloading op1.img to repo root" # Adjust step number as needed
-echo "Downloading op1.img from $OP1_IMG_URL to $OP1_IMG_PATH..."
-wget -q "$OP1_IMG_URL" -O "$OP1_IMG_PATH" || {
-    echo "Error: Failed to download op1.img from $OP1_IMG_URL."
-    echo "Please ensure the URL is correct and accessible."
-    exit 1
-}
-if [ ! -f "$OP1_IMG_PATH" ]; then
-    echo "Error: op1.img not found after download. Download might have failed or file is empty."
-    exit 1
-fi
-echo "op1.img downloaded to $OP1_IMG_PATH."
-echo ""
-
-# --- Step: Convert op1.img (sparse) to raw image ---
-log_step 12.8.1 "Converting op1.img to raw image" # Original step, just re-numbered
-if [ ! -f "$SIM2IMG_TOOL_PATH" ]; then
-    echo "Error: simg2img tool not found at $SIM2IMG_TOOL_PATH. Please ensure it's present and executable."
-    exit 1
-fi
-echo "Converting sparse op1.img to op1.raw.img..."
-"${SIM2IMG_TOOL_PATH}" "$OP1_IMG_PATH" "$OP1_RAW_IMG_PATH" || { echo "Error: simg2img conversion failed for op1.img. Ensure op1.img is a valid sparse image."; exit 1; }
-echo "op1.img converted to op1.raw.img."
-echo ""
-
-# --- Step: Mount op1.raw.img ---
-log_step 12.8.2 "Mounting op1.raw.img"
-# Using your existing mount_image function for consistency
-# Now mounting the converted raw image: op1.raw.img
-OP1_LOOP_DEV=$(mount_image "$OP1_RAW_IMG_PATH" "$OP1_MOUNT_POINT" "ro") || { echo "Error: Failed to mount op1.raw.img using mount_image."; exit 1; }
-echo "op1.raw.img mounted to $OP1_MOUNT_POINT using loop device $OP1_LOOP_DEV."
-echo ""
-
-# --- Step: Modify Bootanimation and Copy op1 Folder ---
-log_step 12.8.3 "Replacing bootanimation.zip and copying op1 folder contents"
-echo "Replacing system/product/media/bootanimation.zip..."
-sudo cp -f "${OP1_MOUNT_POINT}/bootanimation/bootanimation.zip" "${SYSTEM_MOUNT_POINT}/product/media/bootanimation.zip" || { echo "Error: Failed to replace bootanimation.zip."; exit 1; }
-echo "bootanimation.zip replaced."
-
-echo "Creating system/system/op1 folder and copying contents from op1 mount..."
-sudo mkdir -p "${SYSTEM_MOUNT_POINT}/system/op1" || { echo "Error: Failed to create system/system/op1 directory."; exit 1; }
-# Copy everything from op1 (mount) folder to system/system/op1
-sudo cp -a "${OP1_MOUNT_POINT}/"* "${SYSTEM_MOUNT_POINT}/system/op1/" || { echo "Error: Failed to copy contents from op1 mount to system/system/op1."; exit 1; }
-echo "Contents from op1 mount copied to system/system/op1."
-echo ""
-
-# --- Cleanup for op1.img and op1.raw.img ---
-# Unmount op1.raw.img if mounted
-if mountpoint -q "$OP1_MOUNT_POINT"; then
-    log_step 12.8.4 "Unmounting op1.raw.img"
-    sudo umount "$OP1_MOUNT_POINT" || echo "Warning: Failed to unmount $OP1_MOUNT_POINT."
-fi
-# Detach loop device if one was created for op1.raw.img
-if [ -n "$OP1_LOOP_DEV" ] && [ -b "$OP1_LOOP_DEV" ]; then
-    log_step 12.8.5 "Detaching loop device $OP1_LOOP_DEV"
-    sudo losetup -d "$OP1_LOOP_DEV" || echo "Warning: Failed to detach loop device $OP1_LOOP_DEV."
-fi
-# Remove op1 mount point directory
-sudo rm -rf "$OP1_MOUNT_POINT"
-# Remove op1.raw.img (the converted raw image)
-sudo rm -f "$OP1_RAW_IMG_PATH"
-# Remove the original downloaded sparse op1.img
-sudo rm -f "$OP1_IMG_PATH" # <--- ADD THIS LINE if you want to remove the sparse op1.img
-
-# --- Unmount the modified system.img ---
-log_step 13 "Unmounting the modified system.img" # New step
-unmount_image "$SYSTEM_MOUNT_POINT" "$SYSTEM_LOOP_DEV"
-echo "Modified system.img unmounted."
-echo ""
-
-# --- Prepare Reserve Partition and Create Image ---
-log_step 14 "Preparing Reserve Partition and Creating Image"
-# Ensure make_ext4fs is executable from current directory
-chmod +x make_ext4fs
-# Add the current directory to PATH so make_ext4fs can be found
-export PATH="$(pwd):$PATH"
-# Note: make_ext4fs is not used for reserve_new.img creation in this section anymore.
-
-# IMPORTANT: The script currently unmounts the system.img at log_step 13.
-# For Step 14 to work, the system.img (the main one we've been modifying) needs to be mounted again.
-log_step 14.0 "Re-mounting the modified system.img for reserve partition creation"
-SYSTEM_IMG_PATH="firmware_images/system.img" # This is the main, modified system.img
-SYSTEM_MOUNT_POINT="system_mount_point" # Re-use this mount point
-
-SYSTEM_LOOP_DEV=$(mount_image "$SYSTEM_IMG_PATH" "$SYSTEM_MOUNT_POINT" "") # "" for read-write
-if [ $? -ne 0 ]; then echo "Failed to re-mount system.img for reserve partition. Exiting."; exit 1; fi
-echo "Modified system.img re-mounted to "$SYSTEM_MOUNT_POINT"."
-
-TEMP_RESERVE_DIR_FOR_IMG_CREATION="${ROM_ROOT}/reserve_temp_staging" # Temporary directory to stage reserve contents
-
-echo "1. Copying contents from original reserve directory (${SYSTEM_MOUNT_POINT}/system/reserve) to temporary staging directory "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"..."
-sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
-if [ -d "${SYSTEM_MOUNT_POINT}/system/reserve" ]; then
-  sudo cp -r "${SYSTEM_MOUNT_POINT}/system/reserve"/* "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/"
-  echo "   Contents copied to "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"."
-else
-  echo "   Warning: Original reserve directory (${SYSTEM_MOUNT_POINT}/system/reserve) not found. Proceeding assuming "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" is already populated."
-  echo "   Ensure your apps are copied to "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" by an earlier step if needed."
-fi
-
-# --- Step: Copy apps from opproduct.img, delete specific reserve folders, copy By_3rd_RoamingAppIndia to reserve staging, and create symlink ---
-
-OPPRODUCT_IMG_PATH="firmware_images/opproduct.img"
-OPPRODUCT_MOUNT_POINT="opproduct_mount_point"
-OPPRODUCT_LOOP_DEV=""
-
-if [ -f "$OPPRODUCT_IMG_PATH" ]; then
-    OPPRODUCT_LOOP_DEV=$(mount_image "$OPPRODUCT_IMG_PATH" "$OPPRODUCT_MOUNT_POINT" "ro")
-
-    # Copy opproduct/app/* to system/product/app/
-    if [ -d "$OPPRODUCT_MOUNT_POINT/app" ]; then
-        sudo mkdir -p "${SYSTEM_MOUNT_POINT}/product/app"
-        sudo cp -a "$OPPRODUCT_MOUNT_POINT/app/." "${SYSTEM_MOUNT_POINT}/product/app/"
-    fi
-
-    # Copy opproduct/priv-app/* to system/product/priv-app/
-    if [ -d "$OPPRODUCT_MOUNT_POINT/priv-app" ]; then
-        sudo mkdir -p "${SYSTEM_MOUNT_POINT}/product/priv-app"
-        sudo cp -a "$OPPRODUCT_MOUNT_POINT/priv-app/." "${SYSTEM_MOUNT_POINT}/product/priv-app/"
-    fi
-
-    # Copy By_3rd_RoamingAppIndia from opproduct/reserve/ to TEMP_RESERVE_DIR_FOR_IMG_CREATION and set permissions
-    if [ -d "$OPPRODUCT_MOUNT_POINT/reserve" ]; then
-        echo "Copying reserve from opproduct.img to $TEMP_RESERVE_DIR_FOR_IMG_CREATION..."
-        sudo cp -a "$OPPRODUCT_MOUNT_POINT/reserve"/* "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/"
-        echo "copied reserve from opproduct.img successfully."
-    fi
-
-    unmount_image "$OPPRODUCT_MOUNT_POINT" "$OPPRODUCT_LOOP_DEV"
-fi
-
-sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/OPSports" "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/By_3rd_EpicGamesIndia"
-
-# --- Add PDFViewer (always the latest release of almostdead3/PDFViewer) to reserve ---
-echo "Downloading latest PDFViewer.apk from almostdead3/PDFViewer releases..."
-gh release download --repo almostdead3/PDFViewer --pattern "PDFViewer.apk" --clobber
-if [ ! -f "PDFViewer.apk" ]; then echo "Error: PDFViewer.apk download failed."; exit 1; fi
-sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/PDFViewer"
-sudo mv PDFViewer.apk "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/PDFViewer/PDFViewer.apk"
-echo "PDFViewer added to reserve."
-
-# --- Add GCam (always the latest release of almostdead3/patch-gcam) to reserve ---
-echo "Downloading latest GCam.apk from almostdead3/patch-gcam releases..."
-gh release download --repo almostdead3/patch-gcam --pattern "GCam.apk" --clobber
-if [ ! -f "GCam.apk" ]; then echo "Error: GCam.apk download failed."; exit 1; fi
-sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/GCam"
-sudo mv GCam.apk "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/GCam/GCam.apk"
-echo "GCam added to reserve."
-
-echo "2. Setting permissions for files and folders in temporary staging directory "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"..."
-sudo chown -R 1004:1004 "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
-find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -type d -exec sudo chmod 0775 {} +
-echo "   Directory permissions set to 0775."
-find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -name "*.apk" -type f -exec sudo chmod 0664 {} +
-echo "   APK file permissions set to 0664."
-echo "   Permissions set for "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"."
-find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -name "*.so" -type f -exec sudo chmod 0664 {} +
-echo "   .so file permissions set to 0664."
-echo "   Permissions set for "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"."
-
-# Define paths for /cust mount point and symlinks, which are relative to the mounted system.img
-CUST_MOUNTPOINT_DIR="${SYSTEM_MOUNT_POINT}/cust"
-SYMLINK_TARGET_DIR="${SYSTEM_MOUNT_POINT}/system/reserve"
-
-echo "3. Preparing "$CUST_MOUNTPOINT_DIR" (empty mount point) in system.img..."
-sudo mkdir -p "$CUST_MOUNTPOINT_DIR"
-sudo rm -rf "$CUST_MOUNTPOINT_DIR"/* # Ensure it's empty
-echo "   Mount point directory "$CUST_MOUNTPOINT_DIR" prepared as empty."
-
-echo "4. Creating symlinks in "$SYMLINK_TARGET_DIR" pointing to "$CUST_MOUNTPOINT_DIR"..."
-sudo mkdir -p "$SYMLINK_TARGET_DIR"
-sudo rm -rf "$SYMLINK_TARGET_DIR"/* # Clear existing symlinks/contents
-
-find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -maxdepth 1 -mindepth 1 -type d | while read -r app_folder_path; do
-    dirname=$(basename "$app_folder_path")
-    # MODIFICATION: Changed symlink target to /cust/$dirname
-    sudo ln -s "/cust/$dirname" "$SYMLINK_TARGET_DIR/$dirname"
-    if [ $? -ne 0 ]; then
-      echo "   Warning: Failed to create symlink for directory "$dirname". This might cause issues if the app relies on it."
-    fi
-done
-echo "   Folder symlinks created in "$SYMLINK_TARGET_DIR"."
-
-# --- NEW STEPS FOR RESERVE_NEW.IMG CREATION AS PER USER'S REQUEST ---
-RESERVE_IMG_SIZE_MB=830 # As specified by user (830MB)
-RESERVE_NEW_IMG_NAME="reserve_new.img"
-RESERVE_NEW_IMG_PATH="${ROM_ROOT}/${RESERVE_NEW_IMG_NAME}"
-RESERVE_NEW_MOUNT_POINT="${ROM_ROOT}/reserve_new_mount_point"
-
-echo "5. Creating empty normal/raw "$RESERVE_NEW_IMG_NAME" (Size: "$RESERVE_IMG_SIZE_MB" MB)..."
-dd if=/dev/zero of="$RESERVE_NEW_IMG_PATH" bs=1M count="$RESERVE_IMG_SIZE_MB"
-if [ $? -ne 0 ]; then echo "Error: Failed to create empty file for "$RESERVE_NEW_IMG_NAME"."; exit 1; fi
-
-sudo mkfs.ext4 -L cust "$RESERVE_NEW_IMG_PATH"
-if [ $? -ne 0 ]; then echo "Error: Failed to format "$RESERVE_NEW_IMG_NAME" as ext4."; exit 1; fi
-
-sudo tune2fs -c0 -i0 "$RESERVE_NEW_IMG_PATH"
-if [ $? -ne 0 ]; then echo "Error: Failed to disable automatic filesystem checks for "$RESERVE_NEW_IMG_NAME"."; exit 1; fi
-echo ""$RESERVE_NEW_IMG_NAME" created and formatted."
-
-echo "6. Mounting "$RESERVE_NEW_IMG_NAME" to "$RESERVE_NEW_MOUNT_POINT"..."
-RESERVE_NEW_LOOP_DEV=$(mount_image "$RESERVE_NEW_IMG_PATH" "$RESERVE_NEW_MOUNT_POINT" "") # "" for read-write
-if [ $? -ne 0 ]; then echo "Failed to mount "$RESERVE_NEW_IMG_NAME". Exiting."; exit 1; fi
-echo ""$RESERVE_NEW_IMG_NAME" mounted to "$RESERVE_NEW_MOUNT_POINT"."
-
-echo "7. Copying contents from temporary staging directory "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" to mounted "$RESERVE_NEW_MOUNT_POINT"..."
-sudo cp -a "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/." "$RESERVE_NEW_MOUNT_POINT/"
-if [ $? -ne 0 ]; then echo "Error: Failed to copy contents to mounted "$RESERVE_NEW_IMG_NAME"."; exit 1; fi
-echo "Contents copied successfully to "$RESERVE_NEW_MOUNT_POINT"."
-
-echo "8. Syncing and unmounting "$RESERVE_NEW_MOUNT_POINT"..."
-unmount_image "$RESERVE_NEW_MOUNT_POINT" "$RESERVE_NEW_LOOP_DEV"
-echo ""$RESERVE_NEW_IMG_NAME" unmounted."
-# --- END NEW STEPS FOR RESERVE_NEW.IMG CREATION ---
-
-echo "9. Cleaning up temporary staging directory "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"..."
-sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
-echo "Temporary staging directory cleaned."
-
-echo "All reserve partition preparation and image creation steps complete."
-echo ""
-
-# --- Step: Rename Reserve Image ---
-log_step 15 "Renaming Reserve Image" # Renamed from 15
-OLD_IMG_PATH="${ROM_ROOT}/reserve_new.img"
-NEW_IMG_PATH="${ROM_ROOT}/reserve.img"
-
-echo "Renaming "$OLD_IMG_PATH" to "$NEW_IMG_PATH"..."
-if [ -f "$OLD_IMG_PATH" ]; then
-  sudo mv "$OLD_IMG_PATH" "$NEW_IMG_PATH"
-  echo "Image successfully renamed."
-else
-  echo "Error: "$OLD_IMG_PATH" not found for renaming. Ensure the previous step created it correctly."
-  unmount_image "$SYSTEM_MOUNT_POINT" "$SYSTEM_LOOP_DEV" # Clean up
-  exit 1
-fi
-echo ""
-
 # --- Step 15.5: Restore original SELinux labels on files the script replaced/created ---
 # Must run BEFORE step 16's unmount (system image still mounted read-write).
 log_step 15.5 "Restoring original SELinux labels (saved in step 11.1)"
@@ -1479,20 +1025,12 @@ def fallback(path, ctx, recursive=False):
         print("  new-file label (%d): %s -> %s" % (n, path, ctx))
 
 sysd = os.path.join(root, "system")
-fallback(os.path.join(sysd, "bin/init"), "u:object_r:init_exec:s0")
 for f in ["build.prop", "framework/services.jar",
           "usr/keylayout/uinput-fpc.kl", "usr/keylayout/uinput-goodix.kl"]:
     fallback(os.path.join(sysd, f), S)
 fallback(os.path.join(sysd, "priv-app/OPFaceUnlock"), S, recursive=True)
-fallback(os.path.join(sysd, "op1"), S, recursive=True)
-res = os.path.join(sysd, "reserve")
-if os.path.isdir(res):
-    for n in os.listdir(res):
-        fallback(os.path.join(res, n), S)
-fallback(os.path.join(root, "cust"), "u:object_r:rootfs:s0", recursive=True)
 for f in ["system_ext/priv-app/OPSystemUI/OPSystemUI.apk",
-          "system_ext/priv-app/Settings/Settings.apk",
-          "system_ext/app/OPWallpaperResources/OPWallpaperResources.apk"]:
+          "system_ext/priv-app/Settings/Settings.apk"]:
     fallback(os.path.join(root, f), S)
 PYEOF
 echo ""
@@ -1643,19 +1181,13 @@ echo ""
 log_step 18 "Zipping Final Files for Release" # Renamed from 18
 BUILD_DATE=$(date +%Y%m%d)
 ROM_FILENAME="OnePlus-Port-ROM-$BUILD_DATE.zip"
-RESERVE_IMG_PATH="${ROM_ROOT}/reserve.img"
 ROM_ZIP_PATH="test/$ROM_FILENAME"
-
-# MODIFICATION: Move reserve.img into the 'test' directory for zipping
-echo "Moving "$RESERVE_IMG_PATH" to test/ for zipping..."
-mv "$RESERVE_IMG_PATH" test/
-if [ $? -ne 0 ]; then echo "Failed to move reserve.img to test/. Zipping might fail."; exit 1; fi
 
 echo "Zipping final files into "$ROM_ZIP_PATH"..."
 # MODIFICATION: Change directory to 'test' and then zip contents
 (
   cd test
-    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img vendor.new.dat.br vendor.patch.dat vendor.transfer.list META-INF
+    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list boot.img vendor.new.dat.br vendor.patch.dat vendor.transfer.list META-INF
   if [ $? -ne 0 ]; then echo "Zipping failed."; exit 1; fi
 )
 
@@ -1678,7 +1210,7 @@ log_step 20 "Final Cleanup" # Renamed from 20
 echo "Cleaning up workspace..."
 # Adjusted cleanup to match new flow and remove new temp dirs
 # 'firmware_images/*.img' is handled below for the final system.img which is not deleted
-sudo rm -rf firmware_images/original_system_mount_point firmware_images/original_system_ext_mount_point firmware_images/original_product_mount_point system_new_final_mount_point system_mount_point services_decompiled OPSystemUI_decompiled Settings_decompiled img2sdat_tools *.dat *.br "$RESERVE_NEW_MOUNT_POINT" "$SYSTEM_TEST_MOUNT_POINT" # Clean up the mount points and temporary directories
+sudo rm -rf firmware_images/original_system_mount_point firmware_images/original_system_ext_mount_point firmware_images/original_product_mount_point system_new_final_mount_point system_mount_point services_decompiled OPSystemUI_decompiled Settings_decompiled img2sdat_tools *.dat *.br "$SYSTEM_TEST_MOUNT_POINT" # Clean up the mount points and temporary directories
 sudo rm -rf firmware_images/*.img # Cleans up any remaining .img files in firmware_images, this will now only remove the final system.img
 echo "Cleanup complete."
 echo ""
