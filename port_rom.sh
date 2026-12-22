@@ -1058,33 +1058,62 @@ for f in "system/framework/services.jar" \
   fi
 done
 
-# file_permissions.txt : <path> <uid> <gid> <mode>   e.g. /system/bin/init 0 2000 0755
-# selinux_contexts.txt : <path> <selinux context>
-sudo python3 - "$SYSTEM_MOUNT_POINT" "$ARTIFACT_DIR" <<'PYEOF2'
+# file_permissions.txt : <path> <uid> <gid> <mode> [symlink target]
+#     system/acct 0 0 0755
+#     system/system/reserve/OPNote 0 0 0777 /cust/OPNote
+# selinux_contexts.txt : file_contexts style, directories get an extra "(/.*)?" line
+#     /system/product/framework u:object_r:system_file:s0
+#     /system/product/framework(/.*)? u:object_r:system_file:s0
+# system.img is listed under "system/..." and the new reserve.img (cust) under "cust/..." in the SAME two files.
+RESERVE_FINAL_IMG="${ROM_ROOT}/reserve.img"
+RESERVE_FINAL_MOUNT="reserve_final_mount_point"
+RESERVE_FINAL_LOOP=""
+RESERVE_LIST_ROOT="-"
+if [ -f "$RESERVE_FINAL_IMG" ]; then
+  RESERVE_FINAL_LOOP=$(mount_image "$RESERVE_FINAL_IMG" "$RESERVE_FINAL_MOUNT" "ro")
+  if [ $? -eq 0 ]; then RESERVE_LIST_ROOT="$RESERVE_FINAL_MOUNT"; else echo "Warning: could not mount reserve.img for listing."; fi
+fi
+
+sudo python3 - "$SYSTEM_MOUNT_POINT" "$RESERVE_LIST_ROOT" "$ARTIFACT_DIR" <<'PYEOF2'
 import os, sys, stat
-root, out = sys.argv[1], sys.argv[2]
+sysroot, resroot, out = sys.argv[1], sys.argv[2], sys.argv[3]
 ATTR = "security.selinux"
+SPECIAL = set(".+*?^$()[]{}|\\")
+def esc(path):
+    return "".join("\\" + c if c in SPECIAL else c for c in path)
 perm = open(os.path.join(out, "file_permissions.txt"), "w")
 sel = open(os.path.join(out, "selinux_contexts.txt"), "w")
+count = 0
 def rec(rel, p):
+    global count
     st = os.lstat(p)
-    perm.write("%s %d %d %04o\n" % (rel, st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)))
+    line = "%s %d %d %04o" % (rel, st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode))
+    if stat.S_ISLNK(st.st_mode):
+        line += " " + os.readlink(p)
+    perm.write(line + "\n")
     try:
         ctx = os.getxattr(p, ATTR, follow_symlinks=False).rstrip(b"\0").decode(errors="replace")
     except OSError:
         ctx = "<none>"
-    sel.write("%s %s\n" % (rel, ctx))
-rec("/", root)
-n = 1
-for d, ds, fs in os.walk(root):
-    ds.sort()
-    for name in sorted(ds + fs):
-        p = os.path.join(d, name)
-        rec("/" + os.path.relpath(p, root), p)
-        n += 1
+    path = esc("/" + rel)
+    sel.write("%s %s\n" % (path, ctx))
+    if stat.S_ISDIR(st.st_mode):
+        sel.write("%s(/.*)? %s\n" % (path, ctx))
+    count += 1
+def walk(rel, p):
+    rec(rel, p)
+    if os.path.isdir(p) and not os.path.islink(p):
+        for name in sorted(os.listdir(p)):
+            walk(rel + "/" + name, os.path.join(p, name))
+walk("system", sysroot)
+if resroot != "-":
+    walk("cust", resroot)
 perm.close(); sel.close()
-print("Wrote permissions and SELinux contexts for %d entries" % n)
+print("Wrote permissions and SELinux contexts for %d entries" % count)
 PYEOF2
+if [ -n "$RESERVE_FINAL_LOOP" ] && [ "$RESERVE_LIST_ROOT" != "-" ]; then
+  unmount_image "$RESERVE_FINAL_MOUNT" "$RESERVE_FINAL_LOOP"
+fi
 sudo chown -R "$(id -u):$(id -g)" "$ARTIFACT_DIR"
 ls -la "$ARTIFACT_DIR"
 echo ""
