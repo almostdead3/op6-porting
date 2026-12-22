@@ -27,26 +27,11 @@ jobs:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
           GH_TOKEN: ${{ secrets.VENDOR_REPO_TOKEN }}
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload patched files and permission lists (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          files: ${{ env.ROM_ZIP_PATH }}
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: Manual Port ROM Release - ${{ env.ROM_FILENAME }}
-          body: |
-            OnePlus OEM ROM Port - ${{ env.ROM_FILENAME }}
-
-            This release contains the ported ROM for your device.
-            This build was automatically generated.
-
-            Changes included:
-            - Custom build.prop modifications
-            - `services.jar` patched for build consistency check bypass
-            - Unwanted apps removed
-            - Custom `init` binary (if provided)
-            - System partition merged and re-imaged
-            - Empty keylayout files created
-
-            Flash at your own risk.
+          name: op6-patched-files
+          path: artifacts_out/
+          if-no-files-found: warn
+          retention-days: 14

@@ -1043,6 +1043,52 @@ for f in ["system/system_ext/priv-app/OPSystemUI/OPSystemUI.apk",
 PYEOF
 echo ""
 
+# --- Step 15.6: Collect files for the GitHub artifact (work1 branch) ---
+log_step 15.6 "Collecting patched files, SELinux contexts and file permissions"
+ARTIFACT_DIR="${ROM_ROOT}/artifacts_out"
+mkdir -p "$ARTIFACT_DIR"
+for f in "system/framework/services.jar" \
+         "system/system_ext/priv-app/OPSystemUI/OPSystemUI.apk" \
+         "system/system_ext/priv-app/Settings/Settings.apk"; do
+  if [ -f "${SYSTEM_MOUNT_POINT}/$f" ]; then
+    sudo cp "${SYSTEM_MOUNT_POINT}/$f" "$ARTIFACT_DIR/"
+    echo "Collected $(basename "$f")"
+  else
+    echo "Warning: $f not found in system image."
+  fi
+done
+
+# file_permissions.txt : <path> <uid> <gid> <mode>   e.g. /system/bin/init 0 2000 0755
+# selinux_contexts.txt : <path> <selinux context>
+sudo python3 - "$SYSTEM_MOUNT_POINT" "$ARTIFACT_DIR" <<'PYEOF2'
+import os, sys, stat
+root, out = sys.argv[1], sys.argv[2]
+ATTR = "security.selinux"
+perm = open(os.path.join(out, "file_permissions.txt"), "w")
+sel = open(os.path.join(out, "selinux_contexts.txt"), "w")
+def rec(rel, p):
+    st = os.lstat(p)
+    perm.write("%s %d %d %04o\n" % (rel, st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)))
+    try:
+        ctx = os.getxattr(p, ATTR, follow_symlinks=False).rstrip(b"\0").decode(errors="replace")
+    except OSError:
+        ctx = "<none>"
+    sel.write("%s %s\n" % (rel, ctx))
+rec("/", root)
+n = 1
+for d, ds, fs in os.walk(root):
+    ds.sort()
+    for name in sorted(ds + fs):
+        p = os.path.join(d, name)
+        rec("/" + os.path.relpath(p, root), p)
+        n += 1
+perm.close(); sel.close()
+print("Wrote permissions and SELinux contexts for %d entries" % n)
+PYEOF2
+sudo chown -R "$(id -u):$(id -g)" "$ARTIFACT_DIR"
+ls -la "$ARTIFACT_DIR"
+echo ""
+
 # --- Proposed Step 9: Final sync and unmount system_new.img ---
 log_step 16 "Final sync and unmount of modified system.img" # Renamed from 16
 
@@ -1050,167 +1096,12 @@ unmount_image "$SYSTEM_MOUNT_POINT" "$SYSTEM_LOOP_DEV"
 echo "system.img unmounted and synced."
 echo ""
 
-# --- NEW Step: Resize and copy system.img content to system_test.img ---
-log_step 16.1 "Resizing and copying system.img to a new image"
-
-SYSTEM_TEST_IMG_NAME="system_test.img"
-SYSTEM_TEST_IMG_SIZE_BYTES=3072 # 3GB as requested
-SYSTEM_TEST_MOUNT_POINT="system_test"
-SYSTEM_MOUNT_POINT="system_temp_mount" # Temporary mount point for the original system.img
-
-echo "Creating empty "$SYSTEM_TEST_IMG_NAME" with size "$SYSTEM_TEST_IMG_SIZE_BYTES" bytes."
-dd if=/dev/zero of="$SYSTEM_TEST_IMG_NAME" bs=1M count="$SYSTEM_TEST_IMG_SIZE_BYTES"
-if [ $? -ne 0 ]; then echo "Error: Failed to create empty file for system_test.img."; exit 1; fi
-
-sudo mkfs.ext4 -L system "$SYSTEM_TEST_IMG_NAME"
-if [ $? -ne 0 ]; then echo "Error: Failed to format "$SYSTEM_TEST_IMG_NAME" as ext4."; exit 1; fi
-
-sudo tune2fs -c0 -i0 "$SYSTEM_TEST_IMG_NAME"
-if [ $? -ne 0 ]; then echo "Error: Failed to disable automatic filesystem checks for system_test.img."; exit 1; fi
-
-echo ""$SYSTEM_TEST_IMG_NAME" created."
-
-# Mount system_test.img (read-write)
-SYSTEM_TEST_LOOP_DEV=$(mount_image "$SYSTEM_TEST_IMG_NAME" "$SYSTEM_TEST_MOUNT_POINT" "")
-if [ $? -ne 0 ]; then echo "Failed to mount "$SYSTEM_TEST_IMG_NAME". Exiting."; exit 1; fi
-echo ""$SYSTEM_TEST_IMG_NAME" mounted to "$SYSTEM_TEST_MOUNT_POINT"."
-
-# Mount original system.img (read-only)
-SYSTEM_IMG_PATH="firmware_images/system.img"
-SYSTEM_LOOP_DEV=$(mount_image "$SYSTEM_IMG_PATH" "$SYSTEM_MOUNT_POINT" "ro")
-if [ $? -ne 0 ]; then echo "Failed to mount "$SYSTEM_IMG_PATH". Exiting."; exit 1; fi
-echo ""$SYSTEM_IMG_PATH" mounted to "$SYSTEM_MOUNT_POINT"."
-
-echo "Copying contents from "$SYSTEM_MOUNT_POINT" to "$SYSTEM_TEST_MOUNT_POINT"..."
-sudo cp -a "$SYSTEM_MOUNT_POINT/." "$SYSTEM_TEST_MOUNT_POINT/"
-if [ $? -ne 0 ]; then echo "Error: Failed to copy contents from "$SYSTEM_IMG_PATH" to "$SYSTEM_TEST_IMG_NAME"."; exit 1; fi
-echo "Contents copied successfully."
-
-echo "Syncing and unmounting "$SYSTEM_MOUNT_POINT"..."
-unmount_image "$SYSTEM_MOUNT_POINT" "$SYSTEM_LOOP_DEV"
-echo ""$SYSTEM_IMG_PATH" unmounted."
-
-echo "Syncing and unmounting "$SYSTEM_TEST_MOUNT_POINT"..."
-unmount_image "$SYSTEM_TEST_MOUNT_POINT" "$SYSTEM_TEST_LOOP_DEV"
-echo ""$SYSTEM_TEST_IMG_NAME" unmounted."
-
-echo "Deleting original system.img..."
-sudo rm -f "$SYSTEM_IMG_PATH"
-echo "Original system.img deleted."
-
-echo "Renaming "$SYSTEM_TEST_IMG_NAME" to system.img..."
-sudo mv "$SYSTEM_TEST_IMG_NAME" "$SYSTEM_IMG_PATH"
-echo "system_test.img renamed to system.img."
-echo ""
-
-# --- NEW Step: Make system.img sparse ---
-log_step 16.2 "Converting system.img to sparse image"
-
-IMG2SIMG_PATH="${ROM_ROOT}/img2simg" # Path to img2simg in the current GitHub repo
-
-if [ ! -f "$IMG2SIMG_PATH" ]; then
-  echo "Error: img2simg not found at "$IMG2SIMG_PATH". Ensure it is in your repository root."
-  exit 1
-fi
-
-chmod +x "$IMG2SIMG_PATH"
-echo "Running img2simg to convert system.img to sparse format..."
-
-# Set LD_LIBRARY_PATH to include your repo's 'lib' directory
-export LD_LIBRARY_PATH="${ROM_ROOT}/lib:$LD_LIBRARY_PATH"
-echo "LD_LIBRARY_PATH set to: $LD_LIBRARY_PATH" # Optional: for debugging
-
-"$IMG2SIMG_PATH" "$SYSTEM_IMG_PATH" "firmware_images/system.sparse.img"
-if [ $? -ne 0 ]; then
-  echo "Error: img2simg conversion failed."
-  exit 1
-fi
-echo "system.img converted to system.sparse.img."
-
-echo "Deleting non-sparse system.img..."
-sudo rm -f "$SYSTEM_IMG_PATH"
-echo "Non-sparse system.img deleted."
-
-echo "Renaming system.sparse.img to system.img..."
-sudo mv "firmware_images/system.sparse.img" "$SYSTEM_IMG_PATH"
-echo "system.sparse.img renamed to system.img."
-echo ""
-
-# --- Step: Convert system.img to system.new.dat.br, system.transfer.list ---
-log_step 17 "Converting system.img to system.new.dat.br, system.transfer.list" # Renamed from 17
-echo "Cloning img2sdat tools..."
-git clone https://github.com/IsHacker003/img2sdat.git --depth=1 img2sdat_tools
-if [ ! -d "img2sdat_tools" ]; then echo "Failed to clone img2sdat tools."; exit 1; fi
-
-mkdir -p test
-echo "Converting firmware_images/system.img to system.new.dat, system.patch.dat and system.transfer.list..."
-python3 img2sdat_tools/img2sdat.py "firmware_images/system.img" -o test -v 4 # Use the new, modified system.img here
-if [ $? -ne 0 ]; then echo "img2sdat.py failed."; exit 1; fi
-
-echo "Compressing system.new.dat to system.new.dat.br..."
-brotli -q 11 test/system.new.dat -o test/system.new.dat.br
-if [ $? -ne 0 ]; then echo "Brotli compression failed."; exit 1; fi
-rm test/system.new.dat
-
-echo "Generated system.new.dat.br and system.transfer.list."
-echo ""
-
-# --- Step: Replace boot.img with the latest one from the public kernel-to-boot repo ---
-log_step 17.2 "Replacing boot.img with latest release from almostdead3/kernel-to-boot"
-rm -f test/boot.img
-
-echo "Downloading latest boot.img.zip..."
-gh release download --repo almostdead3/kernel-to-boot --pattern "boot.img.zip" --clobber
-if [ ! -f "boot.img.zip" ]; then echo "Error: boot.img.zip download failed."; exit 1; fi
-
-mkdir -p boot_extract
-unzip -o boot.img.zip -d boot_extract
-NEW_BOOT_IMG=$(find boot_extract -type f -name "boot.img" | head -n 1)
-if [ -z "$NEW_BOOT_IMG" ]; then echo "Error: boot.img not found inside boot.img.zip."; exit 1; fi
-
-cp "$NEW_BOOT_IMG" test/boot.img
-rm -rf boot_extract boot.img.zip
-echo "boot.img replaced with the latest release."
-echo ""
-
-# --- Step: Zip Final Files for Release ---
-log_step 18 "Zipping Final Files for Release" # Renamed from 18
-BUILD_DATE=$(date +%Y%m%d)
-ROM_FILENAME="OnePlus-Port-ROM-$BUILD_DATE.zip"
-ROM_ZIP_PATH="test/$ROM_FILENAME"
-
-echo "Moving ${ROM_ROOT}/reserve.img to test/ for zipping..."
-mv "${ROM_ROOT}/reserve.img" test/
-if [ $? -ne 0 ]; then echo "Failed to move reserve.img to test/. Zipping might fail."; exit 1; fi
-
-echo "Zipping final files into "$ROM_ZIP_PATH"..."
-# MODIFICATION: Change directory to 'test' and then zip contents
-(
-  cd test
-    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img
-  if [ $? -ne 0 ]; then echo "Zipping failed."; exit 1; fi
-)
-
-echo "ROM_ZIP_PATH="$ROM_ZIP_PATH"" >> "$GITHUB_ENV" # For GitHub Actions to pick up
-echo "ROM_FILENAME="$ROM_FILENAME"" >> "$GITHUB_ENV" # For GitHub Actions to pick up
-echo ""$ROM_ZIP_PATH" created."
-echo ""
-
-# --- Step: Prepare Release Tag Name (for manual trigger) ---
-log_step 19 "Preparing Release Tag Name" # Renamed from 19
-ROM_BASE_NAME=$(basename "${ROM_FILENAME}" .zip)
-RELEASE_TAG="release-${ROM_BASE_NAME}-$(date +%Y%m%d%H%M%S)-${GITHUB_RUN_NUMBER}"
-echo "Generated tag for manual release: "$RELEASE_TAG"..."
-echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT" # For GitHub Actions to pick up
-echo "RELEASE_TAG=$RELEASE_TAG" >> "$GITHUB_ENV" # For GitHub Actions to pick up
-echo ""
-
 # --- Final Cleanup ---
 log_step 20 "Final Cleanup" # Renamed from 20
 echo "Cleaning up workspace..."
 # Adjusted cleanup to match new flow and remove new temp dirs
 # 'firmware_images/*.img' is handled below for the final system.img which is not deleted
-sudo rm -rf firmware_images/original_system_mount_point firmware_images/original_system_ext_mount_point firmware_images/original_product_mount_point system_new_final_mount_point system_mount_point services_decompiled OPSystemUI_decompiled Settings_decompiled img2sdat_tools *.dat *.br "$SYSTEM_TEST_MOUNT_POINT" # Clean up the mount points and temporary directories
+sudo rm -rf firmware_images/original_system_mount_point firmware_images/original_system_ext_mount_point firmware_images/original_product_mount_point system_new_final_mount_point system_mount_point services_decompiled OPSystemUI_decompiled Settings_decompiled img2sdat_tools *.dat *.br # Clean up the mount points and temporary directories
 sudo rm -rf firmware_images/*.img # Cleans up any remaining .img files in firmware_images, this will now only remove the final system.img
 echo "Cleanup complete."
 echo ""
