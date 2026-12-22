@@ -1187,7 +1187,7 @@ echo "Zipping final files into "$ROM_ZIP_PATH"..."
 # MODIFICATION: Change directory to 'test' and then zip contents
 (
   cd test
-    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img META-INF
+    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img
   if [ $? -ne 0 ]; then echo "Zipping failed."; exit 1; fi
 )
 
