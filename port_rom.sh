@@ -969,6 +969,22 @@ RESERVE_NEW_LOOP_DEV=$(mount_image "$RESERVE_NEW_IMG_PATH" "$RESERVE_NEW_MOUNT_P
 if [ $? -ne 0 ]; then echo "Failed to mount reserve_new.img. Exiting."; exit 1; fi
 sudo cp -a "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/." "$RESERVE_NEW_MOUNT_POINT/"
 if [ $? -ne 0 ]; then echo "Error: Failed to copy contents to reserve_new.img."; exit 1; fi
+# SELinux label for the apps added by this script (they have no original label)
+sudo python3 - "$RESERVE_NEW_MOUNT_POINT" <<'PYEOF3'
+import os, sys
+root = sys.argv[1]
+CTX = b"u:object_r:system_file:s0\0"
+for app in ("PDFViewer", "GCam"):
+    top = os.path.join(root, app)
+    if not os.path.lexists(top):
+        print("  not found (skipped):", app); continue
+    todo = [top]
+    for d, ds, fs in os.walk(top):
+        todo += [os.path.join(d, n) for n in ds + fs]
+    for q in todo:
+        os.setxattr(q, "security.selinux", CTX, follow_symlinks=False)
+    print("  labelled %d path(s) of %s with u:object_r:system_file:s0" % (len(todo), app))
+PYEOF3
 unmount_image "$RESERVE_NEW_MOUNT_POINT" "$RESERVE_NEW_LOOP_DEV"
 sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
 
