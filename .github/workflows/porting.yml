@@ -25,7 +25,7 @@ jobs:
           ./port_rom.sh "${{ github.event.inputs.firmware_url }}"
         env:
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          GH_TOKEN: ${{ secrets.VENDOR_REPO_TOKEN }}
+          GH_TOKEN: ${{ secrets.VENDOR_REPO_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Upload patched files and permission lists (artifact)
         if: always()
