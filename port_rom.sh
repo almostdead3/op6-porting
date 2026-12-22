@@ -41,6 +41,7 @@ UNWANTED_APPS=(
     "GoogleTTS"
     "Videos"
     "YouTube"
+    "YTMusic"
     "By_3rd_PlayAutoInstallConfigOverSeas"
     "OPBackup"
     "OPForum"
@@ -855,77 +856,8 @@ PYEOF
   sudo zip -d "$SETTINGS_APK_PATH" classes2.dex
   sudo zip -j "$SETTINGS_APK_PATH" "$DECOMPILED_SETTINGS_DIR/classes2.dex"
 
-  # Fix misaligned "Google" row in Settings, built the same way as the working separate GitHub workflow:
-  # the updated Play services gives its Settings tile the key "top_level_google", but the ROM only gives
-  # the card layout to keys containing "com.google.android.gms.app.settings". Make the check accept both.
-  # apktool is used only to compile a fresh classes.dex. That single dex is put into a copy of the current
-  # Settings.apk (everything else stays untouched) and the result is zipaligned.
-  GTF_DIR="${ROM_ROOT}/Settings_gtf_temp"
-  rm -rf "$GTF_DIR"
-  mkdir -p "$GTF_DIR/dexout" "$GTF_DIR/out"
-  sudo cp "$SETTINGS_APK_PATH" "$GTF_DIR/Settings.apk"
-  sudo chown "$(id -u):$(id -g)" "$GTF_DIR/Settings.apk"
-  if (cd "$GTF_DIR" && apktool d -r -f Settings.apk -o src_nores); then
-    GTF_FILE=$(find "$GTF_DIR/src_nores" -name DashboardFragment.smali | head -n 1)
-    if [ -z "$GTF_FILE" ]; then
-      echo "Warning: DashboardFragment.smali not found. Skipping Google tile layout fix."
-    elif python3 - "$GTF_FILE" <<'PYEOF'
-import re, sys
-p = sys.argv[1]
-s = open(p, encoding="utf-8").read()
-if "cond_gms_card" in s:
-    print("Already patched.")
-    sys.exit(1)
-pat = re.compile(
-    r'(?P<i>[ ]+)const-string (?P<c>v\d+), "com\.google\.android\.gms\.app\.settings"\n'
-    r'\n?[ ]+invoke-virtual \{(?P<k>v\d+), (?P=c)\}, Ljava/lang/String;->contains\(Ljava/lang/CharSequence;\)Z\n'
-    r'\n?[ ]+move-result (?P<r>v\d+)\n'
-    r'\n?[ ]+if-eqz (?P=r), (?P<l>:\w+)\n')
-m = list(pat.finditer(s))
-if len(m) != 1:
-    print("Pattern found %d times (expected 1)." % len(m))
-    sys.exit(1)
-m = m[0]
-i, c, k, r, l = m.group("i"), m.group("c"), m.group("k"), m.group("r"), m.group("l")
-new = (
-    i + 'const-string ' + c + ', "com.google.android.gms.app.settings"\n\n'
-    + i + 'invoke-virtual {' + k + ', ' + c + '}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n'
-    + i + 'move-result ' + c + '\n\n'
-    + i + 'if-nez ' + c + ', :cond_gms_card\n\n'
-    + i + 'const-string ' + c + ', "top_level_google"\n\n'
-    + i + 'invoke-virtual {' + k + ', ' + c + '}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z\n\n'
-    + i + 'move-result ' + r + '\n\n'
-    + i + 'if-eqz ' + r + ', ' + l + '\n\n'
-    + i + ':cond_gms_card\n'
-)
-s = s[:m.start()] + new + s[m.end():]
-open(p, "w", encoding="utf-8").write(s)
-print("Patched.")
-PYEOF
-    then
-      # which dex holds this class? smali/ = classes.dex, smali_classesN/ = classesN.dex
-      GTF_DEX=classes.dex
-      case "$GTF_FILE" in
-        */smali_classes*/*)
-          GTF_DEX="classes$(echo "$GTF_FILE" | sed -E 's|.*/smali_classes([0-9]+)/.*|\1|').dex"
-          ;;
-      esac
-      if (cd "$GTF_DIR" && apktool b src_nores -o patched.apk) && unzip -o -q "$GTF_DIR/patched.apk" "$GTF_DEX" -d "$GTF_DIR/dexout"; then
-        cp "$GTF_DIR/Settings.apk" "$GTF_DIR/base.apk"
-        (cd "$GTF_DIR/dexout" && zip -0 ../base.apk "$GTF_DEX")
-        zipalign -p -f 4 "$GTF_DIR/base.apk" "$GTF_DIR/out/Settings.apk"
-        sudo cp "$GTF_DIR/out/Settings.apk" "$SETTINGS_APK_PATH"
-        echo "Settings.apk patched (Google tile layout fix, built like the GitHub workflow)."
-      else
-        echo "Warning: apktool build failed. Skipping Google tile layout fix."
-      fi
-    else
-      echo "Warning: Google tile layout pattern not found in DashboardFragment.smali. Skipping fix."
-    fi
-  else
-    echo "Warning: apktool decode of Settings.apk failed. Skipping Google tile layout fix."
-  fi
-  rm -rf "$GTF_DIR"
+  # Re-align the patched Settings.apk (the Google tile fix step used to do this)
+  sudo zipalign -f -p 4 "$SETTINGS_APK_PATH" "${SETTINGS_APK_PATH}.aligned" && sudo mv "${SETTINGS_APK_PATH}.aligned" "$SETTINGS_APK_PATH"
 
   sudo rm -rf "$DECOMPILED_SETTINGS_DIR"
   sudo chown 0:0 "$SETTINGS_APK_PATH"
