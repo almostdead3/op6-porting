@@ -1155,20 +1155,8 @@ rm test/system.new.dat
 echo "Generated system.new.dat.br and system.transfer.list."
 echo ""
 
-# --- Step: Download OOS vendor files from private repo and add them to the final package ---
-log_step 17.1 "Downloading oos-vendor.zip from oos-vendor releases and copying vendor files"
-VENDOR_REPO="${GITHUB_REPOSITORY_OWNER}/oos-vendor"
-gh release download --repo "$VENDOR_REPO" --pattern "oos-vendor.zip" --clobber
-if [ ! -f "oos-vendor.zip" ]; then echo "Error: oos-vendor.zip download failed."; exit 1; fi
-mkdir -p vendor_extract
-unzip -o oos-vendor.zip -d vendor_extract
-cp -r vendor_extract/* test/
-echo "Vendor files copied to test/."
-echo ""
-
 # --- Step: Replace boot.img with the latest one from the public kernel-to-boot repo ---
 log_step 17.2 "Replacing boot.img with latest release from almostdead3/kernel-to-boot"
-echo "Deleting old boot.img (from oos-vendor.zip)..."
 rm -f test/boot.img
 
 echo "Downloading latest boot.img.zip..."
@@ -1199,7 +1187,7 @@ echo "Zipping final files into "$ROM_ZIP_PATH"..."
 # MODIFICATION: Change directory to 'test' and then zip contents
 (
   cd test
-    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img vendor.new.dat.br vendor.patch.dat vendor.transfer.list META-INF
+    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img META-INF
   if [ $? -ne 0 ]; then echo "Zipping failed."; exit 1; fi
 )
 
