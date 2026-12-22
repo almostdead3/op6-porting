@@ -340,6 +340,66 @@ print("Saved %d original labels to %s" % (len(labels), out))
 PYEOF
 echo ""
 
+# --- Step 11.2: Add india.img and reserve.img apps into the system image (OnePlus 6 layout) ---
+# Done BEFORE the "Delete unwanted apps" step so the unwanted apps are removed from these folders too.
+log_step 11.2 "Adding india.img and reserve.img apps to system.img"
+TEMP_RESERVE_DIR_FOR_IMG_CREATION="${ROM_ROOT}/reserve_temp_staging" # staging for the new reserve.img (cust)
+sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
+sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
+
+# --- india.img -> /system/system/india/{app,priv-app,reserve} ---
+INDIA_IMG_PATH="firmware_images/india.img"
+INDIA_MOUNT_POINT="original_india_mount_point"
+INDIA_DEST="${SYSTEM_MOUNT_POINT}/system/india"
+if [ -f "$INDIA_IMG_PATH" ]; then
+    INDIA_LOOP_DEV=$(mount_image "$INDIA_IMG_PATH" "$INDIA_MOUNT_POINT" "ro")
+    if [ $? -eq 0 ]; then
+        for sub in app priv-app reserve; do
+            if [ -d "$INDIA_MOUNT_POINT/$sub" ]; then
+                sudo mkdir -p "$INDIA_DEST/$sub"
+                sudo cp -a "$INDIA_MOUNT_POINT/$sub/." "$INDIA_DEST/$sub/"
+                echo "india/$sub copied to $INDIA_DEST/$sub"
+            fi
+        done
+        unmount_image "$INDIA_MOUNT_POINT" "$INDIA_LOOP_DEV"
+    else
+        echo "Failed to mount $INDIA_IMG_PATH. Skipping india apps."
+    fi
+    # Stock behaviour: these two are always deleted
+    sudo rm -rf "$INDIA_DEST/reserve/OPSports" "$INDIA_DEST/reserve/By_3rd_EpicGamesIndia"
+else
+    echo "Warning: $INDIA_IMG_PATH not found. Skipping india apps."
+fi
+
+# --- reserve.img: product/app + product/priv-app -> /system/system/product, everything else -> staging (cust) ---
+RESERVE_SRC_IMG_PATH="firmware_images/reserve.img"
+RESERVE_SRC_MOUNT_POINT="original_reserve_mount_point"
+if [ -f "$RESERVE_SRC_IMG_PATH" ]; then
+    RESERVE_SRC_LOOP_DEV=$(mount_image "$RESERVE_SRC_IMG_PATH" "$RESERVE_SRC_MOUNT_POINT" "ro")
+    if [ $? -eq 0 ]; then
+        for sub in app priv-app; do
+            if [ -d "$RESERVE_SRC_MOUNT_POINT/product/$sub" ]; then
+                sudo mkdir -p "${SYSTEM_MOUNT_POINT}/system/product/$sub"
+                sudo cp -a "$RESERVE_SRC_MOUNT_POINT/product/$sub/." "${SYSTEM_MOUNT_POINT}/system/product/$sub/"
+                echo "reserve/product/$sub copied to system/product/$sub"
+            fi
+        done
+        # Everything else in /reserve goes to the new reserve.img (cust), except product and lost+found
+        for d in "$RESERVE_SRC_MOUNT_POINT"/*; do
+            n=$(basename "$d")
+            if [ "$n" = "product" ] || [ "$n" = "lost+found" ]; then continue; fi
+            sudo cp -a "$d" "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/"
+        done
+        echo "Remaining reserve apps staged in $TEMP_RESERVE_DIR_FOR_IMG_CREATION"
+        unmount_image "$RESERVE_SRC_MOUNT_POINT" "$RESERVE_SRC_LOOP_DEV"
+    else
+        echo "Failed to mount $RESERVE_SRC_IMG_PATH. Skipping reserve apps."
+    fi
+else
+    echo "Warning: $RESERVE_SRC_IMG_PATH not found. Skipping reserve apps."
+fi
+echo ""
+
 # --- NEW: Apktool Framework Setup ---
 log_step 12 "Apktool Framework Setup" # New step, renumbering subsequent
 echo "Emptying Apktool framework directory to ensure a clean slate..."
@@ -382,6 +442,9 @@ else
         "${SYSTEM_MOUNT_POINT}/odm/app" # Keeping as common location
         "${SYSTEM_MOUNT_POINT}/odm/priv-app" # Keeping as common location
         "${SYSTEM_MOUNT_POINT}/system/reserve" # Added as requested by user
+        "${SYSTEM_MOUNT_POINT}/system/india/app"
+        "${SYSTEM_MOUNT_POINT}/system/india/priv-app"
+        "${SYSTEM_MOUNT_POINT}/system/india/reserve"
     )
 
     APPS_REMOVED=0
@@ -983,6 +1046,83 @@ fi
 
 echo "OPFaceUnlock.apk and lib/arm64 files replaced and permissions set."
 
+# --- Step 14: Build reserve.img (cust) from the staged reserve apps ---
+log_step 14 "Preparing Reserve Partition and Creating Image"
+# system.img is still mounted read-write here (SYSTEM_MOUNT_POINT)
+
+# Unwanted apps that live in the stock reserve (e.g. OPForum) are deleted from the staging folder too
+for app_name in "${UNWANTED_APPS[@]}"; do
+    sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/$app_name"
+done
+
+# --- Add PDFViewer (always the latest release of almostdead3/PDFViewer) to reserve ---
+echo "Downloading latest PDFViewer.apk from almostdead3/PDFViewer releases..."
+gh release download --repo almostdead3/PDFViewer --pattern "PDFViewer.apk" --clobber
+if [ ! -f "PDFViewer.apk" ]; then echo "Error: PDFViewer.apk download failed."; exit 1; fi
+sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/PDFViewer"
+sudo mv PDFViewer.apk "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/PDFViewer/PDFViewer.apk"
+echo "PDFViewer added to reserve."
+
+# --- Add GCam (always the latest release of almostdead3/patch-gcam) to reserve ---
+echo "Downloading latest GCam.apk from almostdead3/patch-gcam releases..."
+gh release download --repo almostdead3/patch-gcam --pattern "GCam.apk" --clobber
+if [ ! -f "GCam.apk" ]; then echo "Error: GCam.apk download failed."; exit 1; fi
+sudo mkdir -p "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/GCam"
+sudo mv GCam.apk "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/GCam/GCam.apk"
+echo "GCam added to reserve."
+
+echo "Setting permissions for files and folders in $TEMP_RESERVE_DIR_FOR_IMG_CREATION..."
+sudo chown -R 1004:1004 "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
+find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -type d -exec sudo chmod 0775 {} +
+find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -name "*.apk" -type f -exec sudo chmod 0664 {} +
+find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -name "*.so" -type f -exec sudo chmod 0664 {} +
+
+# /cust empty mount point + /system/reserve/<app> -> /cust/<app> symlinks (inside system.img)
+CUST_MOUNTPOINT_DIR="${SYSTEM_MOUNT_POINT}/cust"
+SYMLINK_TARGET_DIR="${SYSTEM_MOUNT_POINT}/system/reserve"
+echo "Preparing $CUST_MOUNTPOINT_DIR (empty mount point) in system.img..."
+sudo mkdir -p "$CUST_MOUNTPOINT_DIR"
+sudo rm -rf "$CUST_MOUNTPOINT_DIR"/*
+
+echo "Creating symlinks in $SYMLINK_TARGET_DIR pointing to /cust/<app>..."
+sudo mkdir -p "$SYMLINK_TARGET_DIR"
+sudo rm -rf "$SYMLINK_TARGET_DIR"/*
+find "$TEMP_RESERVE_DIR_FOR_IMG_CREATION" -maxdepth 1 -mindepth 1 -type d | while read -r app_folder_path; do
+    dirname=$(basename "$app_folder_path")
+    sudo ln -s "/cust/$dirname" "$SYMLINK_TARGET_DIR/$dirname"
+    if [ $? -ne 0 ]; then
+      echo "   Warning: Failed to create symlink for directory $dirname."
+    fi
+done
+
+# Build the cust image (830 MB ext4, label cust)
+RESERVE_IMG_SIZE_MB=830
+RESERVE_NEW_IMG_PATH="${ROM_ROOT}/reserve_new.img"
+RESERVE_NEW_MOUNT_POINT="${ROM_ROOT}/reserve_new_mount_point"
+dd if=/dev/zero of="$RESERVE_NEW_IMG_PATH" bs=1M count="$RESERVE_IMG_SIZE_MB"
+if [ $? -ne 0 ]; then echo "Error: Failed to create empty file for reserve_new.img."; exit 1; fi
+sudo mkfs.ext4 -L cust "$RESERVE_NEW_IMG_PATH"
+if [ $? -ne 0 ]; then echo "Error: Failed to format reserve_new.img as ext4."; exit 1; fi
+sudo tune2fs -c0 -i0 "$RESERVE_NEW_IMG_PATH"
+RESERVE_NEW_LOOP_DEV=$(mount_image "$RESERVE_NEW_IMG_PATH" "$RESERVE_NEW_MOUNT_POINT" "")
+if [ $? -ne 0 ]; then echo "Failed to mount reserve_new.img. Exiting."; exit 1; fi
+sudo cp -a "$TEMP_RESERVE_DIR_FOR_IMG_CREATION/." "$RESERVE_NEW_MOUNT_POINT/"
+if [ $? -ne 0 ]; then echo "Error: Failed to copy contents to reserve_new.img."; exit 1; fi
+unmount_image "$RESERVE_NEW_MOUNT_POINT" "$RESERVE_NEW_LOOP_DEV"
+sudo rm -rf "$TEMP_RESERVE_DIR_FOR_IMG_CREATION"
+
+# --- Step 15: Rename reserve image ---
+log_step 15 "Renaming Reserve Image"
+if [ -f "$RESERVE_NEW_IMG_PATH" ]; then
+  sudo mv "$RESERVE_NEW_IMG_PATH" "${ROM_ROOT}/reserve.img"
+  echo "Image successfully renamed to reserve.img."
+else
+  echo "Error: $RESERVE_NEW_IMG_PATH not found for renaming."
+  unmount_image "$SYSTEM_MOUNT_POINT" "$SYSTEM_LOOP_DEV"
+  exit 1
+fi
+echo ""
+
 # --- Step 15.5: Restore original SELinux labels on files the script replaced/created ---
 # Must run BEFORE step 16's unmount (system image still mounted read-write).
 log_step 15.5 "Restoring original SELinux labels (saved in step 11.1)"
@@ -1031,6 +1171,11 @@ for f in ["build.prop", "framework/services.jar",
           "usr/keylayout/uinput-fpc.kl", "usr/keylayout/uinput-goodix.kl"]:
     fallback(os.path.join(sysd, f), S)
 fallback(os.path.join(sysd, "priv-app/OPFaceUnlock"), S, recursive=True)
+res = os.path.join(sysd, "reserve")
+if os.path.isdir(res):
+    for n in os.listdir(res):
+        fallback(os.path.join(res, n), S)
+fallback(os.path.join(root, "cust"), "u:object_r:rootfs:s0", recursive=True)
 for f in ["system/system_ext/priv-app/OPSystemUI/OPSystemUI.apk",
           "system/system_ext/priv-app/Settings/Settings.apk"]:
     fallback(os.path.join(root, f), S)
@@ -1185,11 +1330,15 @@ BUILD_DATE=$(date +%Y%m%d)
 ROM_FILENAME="OnePlus-Port-ROM-$BUILD_DATE.zip"
 ROM_ZIP_PATH="test/$ROM_FILENAME"
 
+echo "Moving ${ROM_ROOT}/reserve.img to test/ for zipping..."
+mv "${ROM_ROOT}/reserve.img" test/
+if [ $? -ne 0 ]; then echo "Failed to move reserve.img to test/. Zipping might fail."; exit 1; fi
+
 echo "Zipping final files into "$ROM_ZIP_PATH"..."
 # MODIFICATION: Change directory to 'test' and then zip contents
 (
   cd test
-    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list boot.img vendor.new.dat.br vendor.patch.dat vendor.transfer.list META-INF
+    zip -r "$ROM_FILENAME" system.new.dat.br system.patch.dat system.transfer.list reserve.img boot.img vendor.new.dat.br vendor.patch.dat vendor.transfer.list META-INF
   if [ $? -ne 0 ]; then echo "Zipping failed."; exit 1; fi
 )
 
