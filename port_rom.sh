@@ -494,6 +494,29 @@ sudo touch "$KEYLAYOUT_DIR/uinput-fpc.kl"
 sudo touch "$KEYLAYOUT_DIR/uinput-goodix.kl"
 echo "Keylayout files created."
 
+# Replace init Binary (from repo) (within mounted system.img)
+log_step 12.3 "Replacing init Binary within mounted system.img" # Renamed from 7.3
+SOURCE_INIT_PATH="${MY_INIT_FILES_DIR}/init"
+INIT_TARGET_PATH="${SYSTEM_MOUNT_POINT}/system/bin/init"
+
+if [ ! -f "$SOURCE_INIT_PATH" ]; then
+  echo "Warning: Custom init binary not found at "$SOURCE_INIT_PATH"."
+  echo "Skipping init replacement. If you intended to replace init, please place your 'init' file in the 'my_init_files' directory in your repository root."
+else
+  echo "Custom init binary found at "$SOURCE_INIT_PATH"."
+  if [ -f "$INIT_TARGET_PATH" ]; then
+    echo "Deleting old init: "$INIT_TARGET_PATH""
+    sudo rm "$INIT_TARGET_PATH"
+  else
+    echo "Old init not found at "$INIT_TARGET_PATH", will place new one."
+  fi
+  echo "Copying new init from "$SOURCE_INIT_PATH" to "$INIT_TARGET_PATH" and setting permissions."
+  sudo cp "$SOURCE_INIT_PATH" "$INIT_TARGET_PATH"
+  sudo chown 1000:1000 "$INIT_TARGET_PATH"
+  sudo chmod 0755 "$INIT_TARGET_PATH"
+  echo "Init binary replaced and permissions set."
+fi
+
 # Downloading baksmali/smali
 log_step 12.3.1 "Downloading baksmali and smali"
 # Download baksmali/smali if not present
@@ -1028,6 +1051,7 @@ def fallback(path, ctx, recursive=False):
         print("  new-file label (%d): %s -> %s" % (n, path, ctx))
 
 sysd = os.path.join(root, "system")
+fallback(os.path.join(sysd, "bin/init"), "u:object_r:init_exec:s0")
 for f in ["build.prop", "framework/services.jar",
           "usr/keylayout/uinput-fpc.kl", "usr/keylayout/uinput-goodix.kl"]:
     fallback(os.path.join(sysd, f), S)
