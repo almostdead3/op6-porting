@@ -24,6 +24,7 @@ echo "Starting Android ROM Porting script..."
 ROM_ROOT="$(pwd)" # Current working directory will be the repository root
 PAYLOAD_DUMPER_DIR="payload_dumper"
 PLUGIN_FILES_DIR="${ROM_ROOT}/plugin_files"
+MY_INIT_FILES_DIR="${ROM_ROOT}/my_init_files"
 
 # --- List of Unwanted Apps ---
 # Add the folder names of the applications you wish to remove.
