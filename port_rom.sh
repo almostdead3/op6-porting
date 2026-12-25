@@ -714,39 +714,8 @@ else
     echo "Warning: OPUtils.smali not found at "$OP_UTILS_FILE". Skipping modification."
   fi
 
-  # Make the Settings account/member card use the India code path (same fix as patch_india.py).
-  # OPMemberController asks the OnePlus gateway for the card data: with isIndia() false it calls
-  # "setting.copywriting.get" (answers "api is circuit breaker"), with isIndia() true it calls
-  # "member.app.copywriting.get" (alive). This removes the SW-type check in the two places that gate the card;
-  # the check that com.oneplus.membership is installed stays.
+  # Root folder of the decompiled Settings smali (used by the patches below)
   INDIA_SMALI_ROOT="$DECOMPILED_SETTINGS_DIR/classes2_smali_output"
-  if python3 - "$INDIA_SMALI_ROOT" <<'PYEOF'
-import sys, pathlib, re
-
-root = pathlib.Path(sys.argv[1]) / "com/oneplus/settings"
-targets = [
-    (root / "OPMemberController.smali",  "isIndiaShow"),
-    (root / "ui/OPMemberPreference.smali", "isIndia"),
-]
-call = ("    invoke-static {}, Lcom/oneplus/settings/utils/OPUtils;->isIndia()Z\n\n"
-        "    move-result v0\n")
-for f, name in targets:
-    s = f.read_text()
-    m = re.search(r"\.method private %s\(\)Z.*?\.end method" % name, s, re.S)
-    assert m, f"{name} not found in {f}"
-    body = m.group(0)
-    if "india-patched" in body:
-        print("already patched:", f.name); continue
-    assert body.count(call) == 1, f"unexpected body in {f.name}.{name}"
-    new = body.replace(call, "    # india-patched: ignore SW type, keep the membership-app check\n    const/4 v0, 0x1\n")
-    f.write_text(s.replace(body, new))
-    print("patched", f.name, name)
-PYEOF
-  then
-    echo "Settings member card India path fix applied."
-  else
-    echo "Warning: Settings member card India path fix could not be applied. Skipping."
-  fi
 
   # Settings account card from a small JSON file on GitHub Pages instead of the OnePlus gateway (same change as patch_card_site.py).
   # OPMemberController.onResume() fetches CARD_SITE_URL directly (no OnePlus account SDK / oauth), the reply
