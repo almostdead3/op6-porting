@@ -547,7 +547,7 @@ echo "classes2.dex recompiled successfully."
 
 echo "Updating services.jar with new classes2.dex..."
 sudo zip -d "$SERVICES_JAR_PATH" classes2.dex
-sudo zip -j "$SERVICES_JAR_PATH" "$CLASSES2_TEMP_DIR/classes2.dex"
+sudo zip -0 -j "$SERVICES_JAR_PATH" "$CLASSES2_TEMP_DIR/classes2.dex"
 echo "services.jar updated successfully."
 
 sudo rm -rf "$CLASSES2_TEMP_DIR"
@@ -608,7 +608,7 @@ else
     java -jar "$ROM_ROOT/smali.jar" a "$DECOMPILED_DIR/classes2_smali_output" -o "$DECOMPILED_DIR/classes2.dex"
     if [ $? -ne 0 ]; then echo "Smali recompilation failed for OPSystemUI.apk classes2.dex."; exit 1; fi
     sudo zip -d "$APK_PATH" classes2.dex
-    sudo zip -j "$APK_PATH" "$DECOMPILED_DIR/classes2.dex"
+    sudo zip -0 -j "$APK_PATH" "$DECOMPILED_DIR/classes2.dex"
   fi
 
   # Decompile classes.dex
@@ -643,7 +643,7 @@ else
     java -jar "$ROM_ROOT/smali.jar" a "$DECOMPILED_DIR/classes_smali_output" -o "$DECOMPILED_DIR/classes.dex"
     if [ $? -ne 0 ]; then echo "Smali recompilation failed for OPSystemUI.apk classes.dex."; exit 1; fi
     sudo zip -d "$APK_PATH" classes.dex
-    sudo zip -j "$APK_PATH" "$DECOMPILED_DIR/classes.dex"
+    sudo zip -0 -j "$APK_PATH" "$DECOMPILED_DIR/classes.dex"
   fi
 
   sudo zipalign -f -p 4 "$APK_PATH" "${APK_PATH}.aligned" && sudo mv "${APK_PATH}.aligned" "$APK_PATH"
@@ -854,7 +854,7 @@ PYEOF
   if [ $? -ne 0 ]; then echo "Smali recompilation failed for Settings.apk classes2.dex."; exit 1; fi
 
   sudo zip -d "$SETTINGS_APK_PATH" classes2.dex
-  sudo zip -j "$SETTINGS_APK_PATH" "$DECOMPILED_SETTINGS_DIR/classes2.dex"
+  sudo zip -0 -j "$SETTINGS_APK_PATH" "$DECOMPILED_SETTINGS_DIR/classes2.dex"
 
   # Re-align the patched Settings.apk (the Google tile fix step used to do this)
   sudo zipalign -f -p 4 "$SETTINGS_APK_PATH" "${SETTINGS_APK_PATH}.aligned" && sudo mv "${SETTINGS_APK_PATH}.aligned" "$SETTINGS_APK_PATH"
